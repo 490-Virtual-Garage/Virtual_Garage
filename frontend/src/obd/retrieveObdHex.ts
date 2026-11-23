@@ -9,7 +9,6 @@ const ERROR_RE =
 
 const isError = (reply: string) => ERROR_RE.test(reply);
 const isNoData = (reply: string) => reply.includes("NO DATA");
-const isDead = (reply: string) => reply === "NOT CONNECTED" || reply === "TIMEOUT";
 
 export interface RetrieveResult {
   payload: ScanPayload | null; //null = never got a usable reply from the car
@@ -26,7 +25,7 @@ export async function retrieveObdHex(send: Send): Promise<RetrieveResult> {
     if (reply === "TIMEOUT") return abort(`Adapter didn't answer ${cmd}. Check the connection and baud rate`);
   }
 
-  //Wakes the car and triggers protocol detection, which can take 10+ seconds
+  // Wakes the car and triggers protocol detection, which can take 10+ seconds
   const probe = await send("0100", 15000);
   if (probe === "NOT CONNECTED") return abort("Adapter disconnected");
   if (isError(probe)) {

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export type Send = (cmd: string, timeoutMs?: number) => Promise<string>;
 
@@ -13,6 +13,9 @@ export function useSerialAdapter() {
     const bufferRef = useRef("");
     const [connected, setConnected] = useState(false);
     const [log, setLog] = useState<string[]>([]);
+
+    // Release the port if the page unmounts while connected; the read loop's cleanup does the rest
+    useEffect(() => () => { readerRef.current?.cancel().catch(() => {}); }, []);
 
     const addLog = (line: string) => setLog((l) => [...l.slice(-(MAX_LOG_LINES - 1)), line]);
 
