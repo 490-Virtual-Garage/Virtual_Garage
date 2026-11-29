@@ -8,6 +8,7 @@ from models import User
 from rule_engine.graph import diagnose, load_graph
 import firebase_admin
 from firebase_admin import credentials, auth
+from decode_scan import decode_scan, InvalidScan
 
 
 app = FastAPI()
@@ -66,6 +67,14 @@ def get_latest_diagnosis():
     if latest_diagnosis is None:
         raise HTTPException(status_code=404, detail="No diagnosis data available")
     return latest_diagnosis
+
+#Scan endpoint for OBD-II scan data
+@app.post("/scans")
+def receive_scan(payload: dict):
+    try:
+        return decode_scan(payload)
+    except InvalidScan as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 #Authenticate token
