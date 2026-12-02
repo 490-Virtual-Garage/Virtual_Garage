@@ -13,7 +13,9 @@ VEHICLE = "2025 Hyundai Elantra"
 
 WANTED = [obd.commands.RPM, obd.commands.SPEED, obd.commands.ENGINE_LOAD,
           obd.commands.THROTTLE_POS, obd.commands.INTAKE_TEMP, obd.commands.MAF,
-          obd.commands.SHORT_FUEL_TRIM_1, obd.commands.LONG_FUEL_TRIM_1, obd.commands.O2_B1S1]
+          obd.commands.SHORT_FUEL_TRIM_1, obd.commands.LONG_FUEL_TRIM_1, obd.commands.O2_B1S1,
+          obd.commands.EVAPORATIVE_PURGE, obd.commands.EVAP_VAPOR_PRESSURE, obd.commands.COOLANT_TEMP]
+
 
 
 def now():
