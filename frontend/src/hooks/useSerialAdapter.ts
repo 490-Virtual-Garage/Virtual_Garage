@@ -11,6 +11,7 @@ export function useSerialAdapter() {
     const readerRef = useRef<ReadableStreamDefaultReader | null>(null);
     const loopRef = useRef<Promise<void> | null>(null);
     const bufferRef = useRef("");
+    const queueRef = useRef<Promise<unknown>>(Promise.resolve()); // serializes send() calls
     const [connected, setConnected] = useState(false);
     const [log, setLog] = useState<string[]>([]);
 
@@ -82,7 +83,7 @@ export function useSerialAdapter() {
         }
     };
 
-    const send: Send = useCallback(async (cmd, timeoutMs = 5000) => {
+    const sendNow = async (cmd: string, timeoutMs: number): Promise<string> => {
         const writer = writerRef.current;
         if (!writer) return "NOT CONNECTED";
 
@@ -107,6 +108,14 @@ export function useSerialAdapter() {
         const reply = bufferRef.current.replace(">", "").trim();
         addLog(`${cmd} -> ${JSON.stringify(reply)}`); // raw reply, always logged
         return reply;
+    };
+
+    // Queue commands so overlapping calls can't clobber the shared buffer.
+    // sendNow only touches refs and the stable setLog, so [] deps are safe.
+    const send: Send = useCallback((cmd, timeoutMs = 5000) => {
+        const run = queueRef.current.then(() => sendNow(cmd, timeoutMs));
+        queueRef.current = run.catch(() => {});
+        return run;
     }, []);
 
     const disconnect = useCallback(async () => {

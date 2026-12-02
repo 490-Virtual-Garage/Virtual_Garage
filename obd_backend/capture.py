@@ -5,7 +5,6 @@ import urllib.request
 import urllib.error
 
 
-
 PORT = "COM3"
 API_URL = "http://127.0.0.1:8001/captures"
 DURATION_S = 60
@@ -33,10 +32,11 @@ def to_row(cmd, response):
 
 
 def dtc_list(response):
+    # None = couldn't read; [] = car answered with no codes.
     # python-obd gives DTCs as (code, description) tuples; JSON wants dicts
-    if response.is_null() or not response.value:
-        return []
-    return [{"code": code, "description": desc} for code, desc in response.value]
+    if response.is_null():
+        return None
+    return [{"code": code, "description": desc} for code, desc in (response.value or [])]
 
 
 def post_capture(capture):
@@ -62,11 +62,13 @@ def main():
         return
 
     try:
-        # TODO 1: session info
+        # Session info
         vin = conn.query(obd.commands.VIN)
         vin = None if vin.is_null() else vin.value
         if isinstance(vin, (bytes, bytearray)):
-            vin = vin.decode(errors="ignore").strip()
+            vin = bytes(vin).decode(errors="ignore")
+        if isinstance(vin, str):
+            vin = vin.replace("\x00", "").strip() or None
 
         session = {
             "session_id": str(uuid.uuid4()),
@@ -78,21 +80,21 @@ def main():
         }
         print("Session:", session)
 
-        # TODO 2: only poll the PIDs this car actually supports
+        # Only poll the PIDs this car actually supports
         pids = [cmd for cmd in WANTED if conn.supports(cmd)]
         print("Polling:", [cmd.name for cmd in pids])
         if not pids:
             print("None of the wanted PIDs are supported.")
             return
 
-        # TODO 3: stored and pending DTCs
+        # Stored and pending DTCs
         dtcs = {
             "stored": dtc_list(conn.query(obd.commands.GET_DTC)),
             "pending": dtc_list(conn.query(obd.commands.GET_CURRENT_DTC)),
         }
         print("DTCs:", dtcs)
 
-        # TODO 4: polling loop
+        # Polling loop
         readings = []
         dead_passes = 0
         start = time.monotonic()
@@ -110,7 +112,7 @@ def main():
     finally:
         conn.close()
 
-    # TODO 5: save to captures/<timestamp>.json
+    # Save to captures/<timestamp>.json
     session["ended_at"] = now()
     capture = {
         "session": session,

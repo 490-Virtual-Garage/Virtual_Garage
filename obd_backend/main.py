@@ -1,14 +1,19 @@
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, ConfigDict
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
+
 from database import SessionLocal, Base, engine
 from models import User
 from rule_engine.graph import diagnose, load_graph
+
 import firebase_admin
 from firebase_admin import credentials, auth
+
 from decode_scan import decode_scan, InvalidScan
+from obd_service import scan_vehicle
 
 
 app = FastAPI()
@@ -21,7 +26,7 @@ latest_diagnosis = None
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"], 
+    allow_origins=["http://localhost:5173"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -34,47 +39,35 @@ firebase_admin.initialize_app(cred)
 
 security = HTTPBearer()
 
+
+# ---------- Request models ----------
+
+class CaptureSession(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    session_id: str
+    vehicle: str
+
+
+class Capture(BaseModel):
+    model_config = ConfigDict(extra="allow")  # keeps supported_pids, dtcs, etc.
+    session: CaptureSession
+    readings: list
+
+
+class ScanPayload(BaseModel):
+    protocol: str
+    scannedAt: str | None = None
+    results: dict[str, str]
+
+
+# ---------- Dependencies ----------
+
 def get_db():
     db = SessionLocal()
     try:
         yield db
     finally:
         db.close()
-
-
-@app.post("/captures")
-def receive_capture(capture: dict):
-    global latest_capture, latest_diagnosis
-    session = capture["session"]
-    print(
-        f"Got capture {session['session_id']} from {session['vehicle']}: {len(capture['readings'])} readings",
-        flush=True,
-    )
-    latest_capture = capture
-    latest_diagnosis = diagnose(graph, capture)
-    return latest_diagnosis
-
-
-@app.get("/captures/latest")
-def get_latest_capture():
-    if latest_capture is None:
-        raise HTTPException(status_code=404, detail="No capture data available")
-    return latest_capture
-
-
-@app.get("/diagnosis/latest")
-def get_latest_diagnosis():
-    if latest_diagnosis is None:
-        raise HTTPException(status_code=404, detail="No diagnosis data available")
-    return latest_diagnosis
-
-#Scan endpoint for OBD-II scan data
-@app.post("/scans")
-def receive_scan(payload: dict):
-    try:
-        return decode_scan(payload)
-    except InvalidScan as e:
-        raise HTTPException(status_code=422, detail=str(e))
 
 
 #Authenticate token
@@ -84,17 +77,74 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
     try:
         decoded_token = auth.verify_id_token(id_token)
         return decoded_token
-    
+
     except Exception:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
 
 
+# ---------- OBD ----------
+
+@app.post("/obd/scan")
+async def scan_obd(user: dict = Depends(get_current_user)):
+    try:
+        return await run_in_threadpool(scan_vehicle)
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
+@app.post("/captures")
+def receive_capture(body: Capture):
+    global latest_capture, latest_diagnosis
+
+    capture = body.model_dump()
+    session = capture["session"]
+
+    print(
+        f"Got capture {session['session_id']} from {session['vehicle']}: {len(capture['readings'])} readings",
+        flush=True,
+    )
+
+    latest_capture = capture
+    latest_diagnosis = diagnose(graph, capture)
+
+    return latest_diagnosis
+
+
+@app.get("/captures/latest")
+def get_latest_capture():
+    if latest_capture is None:
+        raise HTTPException(status_code=404, detail="No capture data available")
+
+    return latest_capture
+
+
+@app.get("/diagnosis/latest")
+def get_latest_diagnosis():
+    if latest_diagnosis is None:
+        raise HTTPException(status_code=404, detail="No diagnosis data available")
+
+    return latest_diagnosis
+
+
+#Scan endpoint for OBD-II scan data
+@app.post("/scans")
+def receive_scan(payload: ScanPayload):
+    try:
+        return decode_scan(payload.model_dump())
+    except InvalidScan as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+# ---------- Users ----------
+
 @app.post("/users")
 def create_user(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     firebase_uid = user["uid"]
-    #Remove if not using username
-    username = user.get("username")
-    email = user["email"]
+
+    username = user.get("name")  # Firebase uses "name", not "username"
+    email = user.get("email")
+    if not email:
+        raise HTTPException(status_code=400, detail="Account has no email")
 
     existing_user = db.query(User).filter(User.userid == firebase_uid).first()
 
@@ -103,7 +153,7 @@ def create_user(user: dict = Depends(get_current_user), db: Session = Depends(ge
             "message": "User already exists",
             "userid": existing_user.userid
         }
-    
+
     new_user = User(
         userid=firebase_uid,
         username=username,
@@ -113,10 +163,12 @@ def create_user(user: dict = Depends(get_current_user), db: Session = Depends(ge
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
+
     return {
         "message": "User created successfully",
         "userid": new_user.userid,
     }
+
 
 @app.delete("/users")
 def delete_user(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -147,7 +199,6 @@ def delete_user(user: dict = Depends(get_current_user), db: Session = Depends(ge
 #@app.patch("/vehicles/{vehicle_id}")
 #@app.delete("/vehicles/{vehicle_id}")
 
-#@app.post("/captures")
 #@app.get("/captures/{capture_id}")
 #@app.patch("/captures/{capture_id}")
 #@app.delete("/captures/{capture_id}")
