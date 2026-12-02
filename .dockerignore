@@ -1,7 +1,7 @@
 env/
 venv/
 .venv/
-__pycache__/
+**/__pycache__/
 *.py[cod]
 .env
 .env.*
@@ -13,3 +13,4 @@ frontend/dist
 node_modules/
 **/firebase-service-account*.json
 **/.env*
+**/*.env
