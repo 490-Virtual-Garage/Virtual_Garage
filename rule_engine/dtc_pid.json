@@ -1,8 +1,10 @@
 {
   "conditions": {
-    "idle":      {"pid": "RPM",         "check": "below", "value": 1000},
-    "high_rpm":  {"pid": "RPM",         "check": "above", "value": 2000},
-    "high_load": {"pid": "ENGINE_LOAD", "check": "above", "value": 60}
+    "idle":         {"pid": "RPM",               "check": "below", "value": 1000},
+    "high_rpm":     {"pid": "RPM",               "check": "above", "value": 2000},
+    "high_load":    {"pid": "ENGINE_LOAD",       "check": "above", "value": 60},
+    "purge_active": {"pid": "EVAPORATIVE_PURGE", "check": "above", "value": 10},
+    "purge_off":    {"pid": "EVAPORATIVE_PURGE", "check": "below", "value": 1}
   },
 
   "nodes": {
@@ -24,13 +26,57 @@
       "type": "cause",
       "name": "Weak fuel pump or clogged fuel filter",
       "repair_tier": "moderate"
+    },
+
+    "P0441": {
+      "type": "dtc",
+      "description": "Evaporative emission system incorrect purge flow"
+    },
+    "purge_valve_stuck_closed": {
+      "type": "cause",
+      "name": "Purge valve stuck closed or dead solenoid",
+      "repair_tier": "minor"
+    },
+    "purge_valve_stuck_open": {
+      "type": "cause",
+      "name": "Purge valve stuck open",
+      "repair_tier": "minor"
+    },
+    "purge_line_leak": {
+      "type": "cause",
+      "name": "Cracked or disconnected purge hose",
+      "repair_tier": "minor"
+    },
+    "canister_clogged": {
+      "type": "cause",
+      "name": "Clogged EVAP charcoal canister",
+      "repair_tier": "moderate"
+    },
+    "canister_saturated": {
+      "type": "cause",
+      "name": "Saturated or damaged charcoal canister (liquid fuel from overfilling)",
+      "repair_tier": "moderate"
+    },
+    "gas_cap_seal": {
+      "type": "cause",
+      "name": "Bad gas cap seal",
+      "repair_tier": "minor"
     }
   },
 
   "edges": [
-    {"from": "vacuum_leak",   "rel": "CAN_CAUSE", "to": "P0171", "prior": 0.4},
-    {"from": "maf_sensor",    "rel": "CAN_CAUSE", "to": "P0171", "prior": 0.35},
-    {"from": "fuel_delivery", "rel": "CAN_CAUSE", "to": "P0171", "prior": 0.25}
+    {"from": "vacuum_leak",              "rel": "CAN_CAUSE", "to": "P0171", "prior": 0.4},
+    {"from": "maf_sensor",               "rel": "CAN_CAUSE", "to": "P0171", "prior": 0.35},
+    {"from": "fuel_delivery",            "rel": "CAN_CAUSE", "to": "P0171", "prior": 0.25},
+
+    {"from": "purge_valve_stuck_closed", "rel": "CAN_CAUSE", "to": "P0441", "prior": 0.3},
+    {"from": "purge_valve_stuck_open",   "rel": "CAN_CAUSE", "to": "P0441", "prior": 0.3},
+    {"from": "purge_line_leak",          "rel": "CAN_CAUSE", "to": "P0441", "prior": 0.22},
+    {"from": "canister_clogged",         "rel": "CAN_CAUSE", "to": "P0441", "prior": 0.06},
+    {"from": "canister_saturated",       "rel": "CAN_CAUSE", "to": "P0441", "prior": 0.06},
+    {"from": "gas_cap_seal",             "rel": "CAN_CAUSE", "to": "P0441", "prior": 0.06},
+
+    {"from": "purge_valve_stuck_open",   "rel": "CAN_CAUSE", "to": "P0171", "prior": 0.1}
   ],
 
   "rules": [
@@ -38,7 +84,7 @@
       "id": "lean_at_idle_only",
       "explain": "Lean at idle but fine at higher RPM: extra unmetered air matters most when airflow is low",
       "if": [
-        {"pid": "LONG_FUEL_TRIM_1", "during": "idle",     "check": "above", "value": 10},
+        {"pid": "LONG_FUEL_TRIM_1", "during": "idle", "check": "above", "value": 10},
         {"pid": "LONG_FUEL_TRIM_1", "during": "high_rpm", "check": "below", "value": 5}
       ],
       "then": {"cause": "vacuum_leak", "effect": "supports", "weight": 2}
@@ -47,7 +93,7 @@
       "id": "lean_everywhere",
       "explain": "Lean at both idle and higher RPM: the engine is underestimating airflow across the range",
       "if": [
-        {"pid": "LONG_FUEL_TRIM_1", "during": "idle",     "check": "above", "value": 10},
+        {"pid": "LONG_FUEL_TRIM_1", "during": "idle", "check": "above", "value": 10},
         {"pid": "LONG_FUEL_TRIM_1", "during": "high_rpm", "check": "above", "value": 10}
       ],
       "then": {"cause": "maf_sensor", "effect": "supports", "weight": 2}
@@ -64,10 +110,69 @@
       "id": "lean_under_load",
       "explain": "Fine at idle but lean under heavy load: fuel supply can't keep up with demand",
       "if": [
-        {"pid": "LONG_FUEL_TRIM_1", "during": "idle",      "check": "below", "value": 5},
+        {"pid": "LONG_FUEL_TRIM_1", "during": "idle", "check": "below", "value": 5},
         {"pid": "LONG_FUEL_TRIM_1", "during": "high_load", "check": "above", "value": 10}
       ],
       "then": {"cause": "fuel_delivery", "effect": "supports", "weight": 2}
+    },
+
+    {
+      "id": "no_vacuum_when_purging",
+      "explain": "Purge was commanded but the tank saw no vacuum and the engine didn't react: nothing is flowing through the valve",
+      "if": [
+        {"pid": "EVAP_VAPOR_PRESSURE", "during": "purge_active", "check": "above", "value": -250},
+        {"pid": "SHORT_FUEL_TRIM_1", "during": "purge_active", "check": "below", "value": 3}
+      ],
+      "then": {"cause": "purge_valve_stuck_closed", "effect": "supports", "weight": 2}
+    },
+    {
+      "id": "lean_when_purging_no_vacuum",
+      "explain": "The engine ran lean while purging but the tank saw no vacuum: air is getting in through a leak before the valve instead of coming from the canister",
+      "if": [
+        {"pid": "SHORT_FUEL_TRIM_1", "during": "purge_active", "check": "above", "value": 8},
+        {"pid": "EVAP_VAPOR_PRESSURE", "during": "purge_active", "check": "above", "value": -250}
+      ],
+      "then": {"cause": "purge_line_leak", "effect": "supports", "weight": 2}
+    },
+    {
+      "id": "no_lean_when_purging",
+      "explain": "Fuel trims stayed normal while purging, which argues against extra air leaking into the purge line",
+      "if": [
+        {"pid": "SHORT_FUEL_TRIM_1", "during": "purge_active", "check": "below", "value": 3}
+      ],
+      "then": {"cause": "purge_line_leak", "effect": "refutes", "weight": 1}
+    },
+    {
+      "id": "vacuum_when_purge_off",
+      "explain": "The tank was under vacuum while purge was commanded off: the valve isn't closing",
+      "if": [
+        {"pid": "EVAP_VAPOR_PRESSURE", "during": "purge_off", "check": "below", "value": -500}
+      ],
+      "then": {"cause": "purge_valve_stuck_open", "effect": "supports", "weight": 2}
+    },
+    {
+      "id": "lean_at_idle_purge_stuck_open",
+      "explain": "Lean at idle is consistent with a stuck-open purge valve acting like a vacuum leak",
+      "if": [
+        {"pid": "LONG_FUEL_TRIM_1", "during": "idle", "check": "above", "value": 10}
+      ],
+      "then": {"cause": "purge_valve_stuck_open", "effect": "supports", "weight": 1}
+    },
+    {
+      "id": "rich_when_purging",
+      "explain": "Fuel trims went strongly rich while purging: the canister is sending far more fuel vapor than normal, typical of a saturated canister",
+      "if": [
+        {"pid": "SHORT_FUEL_TRIM_1", "during": "purge_active", "check": "below", "value": -10}
+      ],
+      "then": {"cause": "canister_saturated", "effect": "supports", "weight": 2}
+    },
+    {
+      "id": "flow_detected_when_purging",
+      "explain": "The engine clearly reacted to purge vapor, so the purge valve is opening",
+      "if": [
+        {"pid": "SHORT_FUEL_TRIM_1", "during": "purge_active", "check": "below", "value": -10}
+      ],
+      "then": {"cause": "purge_valve_stuck_closed", "effect": "refutes", "weight": 1}
     }
   ]
 }
