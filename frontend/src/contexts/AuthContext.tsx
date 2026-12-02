@@ -77,7 +77,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
         password: string
     ): Promise<UserCredential> {
         await setPersistence(auth, browserSessionPersistence)
-        return signInWithEmailAndPassword(auth, email, password)
+        const cred = await signInWithEmailAndPassword(auth, email, password)
+        await syncUser(cred.user)
+        return cred
     }
 
     //Delete firebase and db user
