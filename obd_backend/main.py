@@ -91,6 +91,17 @@ async def scan_obd(user: dict = Depends(get_current_user)):
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
 
+@app.post("/scans")
+def receive_scan(payload: ScanPayload):
+    descriptions = {
+        node_id: node["description"]
+        for node_id, node in graph["nodes"].items()
+        if node["type"] == "dtc"
+    }
+    try:
+        return decode_scan(payload.model_dump(), descriptions)
+    except InvalidScan as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 @app.post("/captures")
 def receive_capture(body: Capture):
@@ -109,7 +120,6 @@ def receive_capture(body: Capture):
 
     return latest_diagnosis
 
-
 @app.get("/captures/latest")
 def get_latest_capture():
     if latest_capture is None:
@@ -124,16 +134,6 @@ def get_latest_diagnosis():
         raise HTTPException(status_code=404, detail="No diagnosis data available")
 
     return latest_diagnosis
-
-
-#Scan endpoint for OBD-II scan data
-@app.post("/scans")
-def receive_scan(payload: ScanPayload):
-    try:
-        return decode_scan(payload.model_dump())
-    except InvalidScan as e:
-        raise HTTPException(status_code=422, detail=str(e))
-
 
 # ---------- Users ----------
 
