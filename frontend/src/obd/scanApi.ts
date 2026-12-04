@@ -1,4 +1,5 @@
 import { getAuth } from "firebase/auth";
+import type { PidReading } from "./pids"
 
 const API = "http://localhost:8001";
 
@@ -66,6 +67,65 @@ export async function postScan(payload: ScanPayload): Promise<DecodedDtc[]> {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) throw new Error(await errorMessage(res));
+    return res.json();
+}
+
+// ---------- Diagnosis (rule engine behind POST /captures) ----------
+
+export interface DiagnosisCause {
+    dtc: string;
+    cause: string;
+    name: string;
+    repair_tier: string;
+    score: number;
+    evidence: {
+        rule_id: string;
+        explanation: string;
+        readings: { pid: string; during: string; average: number | null }[];
+    }[];
+    not_checked: string[];
+}
+
+export interface Diagnosis {
+    status: "ok" | "no_dtc";
+    message?: string;
+    dtcs?: string[];
+    unknown_dtcs?: string[];
+    causes: DiagnosisCause[];
+}
+
+/** Shape a browser scan like capture.py's output so /captures can diagnose it. */
+export function buildCapture(
+    protocol: string,
+    byKind: Record<ScanKind, Dtc[] | null>,
+    readings: PidReading[],
+) {
+    // "+00:00" instead of "Z": Python < 3.11's fromisoformat rejects "Z"
+    const t = new Date().toISOString().replace("Z", "+00:00");
+    return {
+        session: {
+            session_id: crypto.randomUUID(),
+            vehicle: "Web Serial scan",
+            protocol,
+            started_at: t,
+            ended_at: t,
+        },
+        supported_pids: readings.map((r) => r.pid),
+        dtcs: { stored: byKind.stored ?? [], pending: byKind.pending ?? [] },
+        readings: readings
+            .filter((r) => r.value !== null)
+            .map((r) => ({ t, pid: r.pid, value: r.value, unit: r.unit })),
+    };
+}
+
+export async function postCapture(capture: unknown): Promise<Diagnosis> {
+    const res = await fetch(`${API}/captures`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(capture),
     });
 
     if (!res.ok) throw new Error(await errorMessage(res));
