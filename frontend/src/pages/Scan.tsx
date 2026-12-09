@@ -2,9 +2,13 @@ import { useState } from "react";
 import {
     submitScan,
     postScan,
+    postCapture,
+    buildCapture,
     type OBDScanResult,
     type Dtc,
     type ScanKind,
+    type ScanPayload,
+    type Diagnosis,
 } from "../obd/scanApi";
 import { retrieveObdHex } from "../obd/retrieveObdHex";
 import { useSerialAdapter } from "../hooks/useSerialAdapter";
@@ -26,11 +30,59 @@ function DtcList({ dtcs, emptyText }: { dtcs: Dtc[] | null; emptyText: string })
     );
 }
 
+function DiagnosisView({ diagnosis, dtcs }: { diagnosis: Diagnosis; dtcs: Dtc[] }) {
+    if (diagnosis.status === "no_dtc") return <p>{diagnosis.message}</p>;
+
+    const descriptions = Object.fromEntries(dtcs.map((d) => [d.code, d.description]));
+
+    return (
+        <>
+            {!!diagnosis.unknown_dtcs?.length && (
+                <p>No diagnostic data yet for: {diagnosis.unknown_dtcs.join(", ")}</p>
+            )}
+            {(diagnosis.dtcs ?? []).map((code) => {
+                const causes = diagnosis.causes.filter((c) => c.dtc === code);
+                if (causes.length === 0) return null;
+                return (
+                    <div key={code}>
+                        <h3>
+                            {code}: {descriptions[code] ?? "No description"}
+                        </h3>
+                        <p>Potential causes (most likely first):</p>
+                        <ol>
+                            {causes.map((c) => (
+                                <li key={c.cause}>
+                                    <strong>{c.name}</strong> (score {c.score}, repair: {c.repair_tier})
+                                    {c.evidence.map((ev) => (
+                                        <div key={ev.rule_id}>
+                                            {ev.explanation} [
+                                            {ev.readings
+                                                .map((r) => `${r.pid} avg ${r.average?.toFixed(1)} during ${r.during}`)
+                                                .join(", ")}
+                                            ]
+                                        </div>
+                                    ))}
+                                    {c.not_checked.length > 0 && (
+                                        <div>Not checked (no matching data): {c.not_checked.join(", ")}</div>
+                                    )}
+                                </li>
+                            ))}
+                        </ol>
+                    </div>
+                );
+            })}
+        </>
+    );
+}
+
 interface SerialResult {
     protocol: string;
-    byKind: Record<ScanKind, Dtc[] | null>; // null = that mode failed or wasn't read
+    byKind: Record<ScanKind, Dtc[] | null>;
     failures: Partial<Record<ScanKind, string>>;
     readings: PidReading[];
+    hex: ScanPayload["results"];
+    diagnosis: Diagnosis | null;
+    diagnosisError: string | null;
 }
 
 export default function Scan() {
@@ -101,7 +153,24 @@ export default function Scan() {
 
             const readings = await readPids(send);
 
-            setSerial({ protocol: r.payload.protocol, byKind, failures: r.failures, readings });
+            // Diagnosis is a bonus: if the backend rejects it, keep the rest of the scan
+            let diagnosis: Diagnosis | null = null;
+            let diagnosisError: string | null = null;
+            try {
+                diagnosis = await postCapture(buildCapture(r.payload.protocol, byKind, readings));
+            } catch (e) {
+                diagnosisError = e instanceof Error ? e.message : "Diagnosis failed";
+            }
+
+            setSerial({
+                protocol: r.payload.protocol,
+                byKind,
+                failures: r.failures,
+                readings,
+                hex: r.payload.results,
+                diagnosis,
+                diagnosisError,
+            });
         } catch (e) {
             setError(e instanceof Error ? e.message : "Scan failed");
         } finally {
@@ -110,8 +179,8 @@ export default function Scan() {
     }
 
     return (
-        <div>
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+        <div className="px-1">
+            <div className="flex flex-col items-start gap-2">
                 <button
                     onClick={connected ? () => disconnect() : handleConnect}
                     disabled={loading}
@@ -181,6 +250,23 @@ export default function Scan() {
 
                     <h2>Permanent DTCs</h2>
                     <DtcList dtcs={serial.byKind.permanent} emptyText="No permanent codes found." />
+
+                    <h2>Diagnosis</h2>
+                    {serial.diagnosisError && <p role="alert">{serial.diagnosisError}</p>}
+                    {serial.diagnosis && (
+                        <DiagnosisView
+                            diagnosis={serial.diagnosis}
+                            dtcs={Object.values(serial.byKind).flatMap((l) => l ?? [])}
+                        />
+                    )}
+
+                    <h2>Raw DTC hex</h2>
+                    {Object.entries(serial.hex).map(([kind, text]) => (
+                        <div key={kind}>
+                            <strong>{kind}</strong>
+                            <pre>{text || "(empty: NO DATA)"}</pre>
+                        </div>
+                    ))}
 
                     {Object.keys(serial.failures).length > 0 && (
                         <p>Some reads failed: {JSON.stringify(serial.failures)}</p>
