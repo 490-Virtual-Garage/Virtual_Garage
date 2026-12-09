@@ -1,3 +1,13 @@
+/**
+ * FILE OVERVIEW
+ * React hook for the Web Serial connection to the ELM327 adapter.
+ *
+ * useSerialAdapter() opens the USB serial port, runs a background read loop
+ * that fills a buffer, and exposes send(cmd), which writes a command and waits
+ * for the adapter's ">" prompt. Commands are queued so replies never overlap.
+ * Used by retrieveObdHex (DTC modes) and pids (live readings).
+ */
+
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export type Send = (cmd: string, timeoutMs?: number) => Promise<string>;

@@ -1,3 +1,12 @@
+"""
+FILE OVERVIEW
+Diagnostic rule engine.
+
+Loads the knowledge base (DTCs, causes, conditions, rules) from Neo4j into an
+in-memory graph, then scores possible causes for a capture's DTCs against
+its sensor readings. Used by POST /captures.
+"""
+
 import json
 from datetime import datetime
 from pathlib import Path

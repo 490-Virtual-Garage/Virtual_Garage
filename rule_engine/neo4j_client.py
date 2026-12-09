@@ -1,3 +1,11 @@
+"""
+FILE OVERVIEW
+Neo4j connection setup.
+
+Loads credentials from neo4j.env and provides get_driver() for the rest of
+the backend.
+"""
+
 import os
 from pathlib import Path
 from dotenv import load_dotenv

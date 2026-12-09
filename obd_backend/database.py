@@ -1,3 +1,12 @@
+"""
+FILE OVERVIEW
+Database connection setup.
+
+Reads DATABASE_URL from .env and creates the SQLAlchemy engine, the
+SessionLocal session factory, and the declarative Base that all models
+inherit from. Imported by models.py, create_tables.py, and the FastAPI app.
+"""
+
 import os
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
