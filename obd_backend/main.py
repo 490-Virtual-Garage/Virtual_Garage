@@ -1,3 +1,12 @@
+"""
+FILE OVERVIEW
+FastAPI backend: Core Endpoints
+
+Endpoints for OBD scanning (/obd/scan), hex decoding (/scans), and
+diagnosis (/captures).
+Remaining endpoints are for user and vehicle management
+"""
+
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -13,7 +22,6 @@ import firebase_admin
 from firebase_admin import credentials, auth
 
 from decode_scan import decode_scan, InvalidScan
-from obd_service import scan_vehicle
 
 
 app = FastAPI()
@@ -83,13 +91,6 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
 
 
 # ---------- OBD ----------
-
-@app.post("/obd/scan")
-async def scan_obd(user: dict = Depends(get_current_user)):
-    try:
-        return await run_in_threadpool(scan_vehicle)
-    except RuntimeError as e:
-        raise HTTPException(status_code=503, detail=str(e))
 
 @app.post("/scans")
 def receive_scan(payload: ScanPayload):

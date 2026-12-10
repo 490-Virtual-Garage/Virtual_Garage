@@ -1,3 +1,13 @@
+/**
+ * FILE OVERVIEW
+ * Browser-side live sensor (PID) readings over Web Serial.
+ *
+ * Asks the car which mode 01 PIDs it supports, then reads one snapshot of each
+ * supported PID in the PIDS table and decodes the raw hex into values with
+ * units. PID names match python-OBD's, so the readings can be bundled into a
+ * capture for POST /captures.
+ */
+
 import type { Send } from "../hooks/useSerialAdapter";
 
 export interface PidReading {

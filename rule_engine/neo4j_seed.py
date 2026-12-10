@@ -1,3 +1,12 @@
+"""
+FILE OVERVIEW
+Neo4j seed script.
+
+Populates Neo4j with the diagnostic knowledge base (DTCs, causes, conditions,
+rules) using MERGE, so it's safe to rerun. Run by hand when building or
+rebuilding the graph; the app never imports it.
+"""
+
 import json
 from pathlib import Path
 from rule_engine.neo4j_client import get_driver, NEO4J_DATABASE

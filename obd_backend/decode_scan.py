@@ -1,3 +1,13 @@
+"""
+FILE OVERVIEW
+OBD-II hex decoder.
+
+Takes the raw hex replies the browser read from the car (modes 03, 07 and 0A)
+and decodes them into DTC codes like P0441, tagged stored, pending or
+permanent. Handles CAN multi-frame replies and validates input before
+decoding. Used by POST /scans via decode_scan().
+"""
+
 import re
 
 # Response header byte per request mode: 03 -> 43, 07 -> 47, 0A -> 4A

@@ -1,3 +1,13 @@
+/**
+ * FILE OVERVIEW
+ * Browser-side OBD-II retrieval over Web Serial.
+ *
+ * Talks to the ELM327 adapter: resets and configures it, wakes the car, then
+ * requests the stored (03), pending (07), and permanent (0A) DTC modes. Returns
+ * the raw hex replies as a ScanPayload, which scanApi.postScan() sends to
+ * POST /scans for decoding. Also reports per-mode failures and fatal aborts.
+ */
+
 import type { Send } from "../hooks/useSerialAdapter";
 import type { ScanKind, ScanPayload } from "./scanApi";
 
