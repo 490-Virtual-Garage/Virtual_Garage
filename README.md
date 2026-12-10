@@ -1,19 +1,16 @@
-### This branch builds one image and runs two containers: the ELM327 emulator, and a website container that serves the React app and the FastAPI backend (`api.py`) side by side.
+### This branch builds one image for the website container, which serves the React app and the FastAPI backend (`api.py`) side by side.
 
 # Virtual Garage - Development Environment
 
 This is the team's reproducible development environment for Virtual Garage. A single Docker Compose file runs everything:
 
-- **web**: serves the React website (Vite) and the FastAPI scanner API (`api.py`). This is also where you run the Python client.
-- **emulator**: a simulated ELM327/OBD-II adapter.
+- **web**: serves the React website (Vite) and the FastAPI scanner API (`api.py`).
 - **backend**: the OBD backend service.
 - **db**: Postgres.
 
-The client asks the adapter for RPM, speed, coolant temperature, and stored DTCs.
-
 ## Prerequisite
 
-Install and open Docker Desktop. You do not need Python, Node, Postgres, or the ELM327 emulator installed locally.
+Install and open Docker Desktop. You do not need Python, Node, or Postgres installed locally.
 
 ## Setup
 
@@ -65,34 +62,10 @@ Compose creates the network and wires the services together by name, so there is
 | Web API  | virtual-garage-web      | http://localhost:8000/docs |
 | Backend  | obd_backend_test        | http://localhost:8001/docs |
 | Postgres | vg-postgres             | localhost:5433             |
-| Emulator | virtual-garage-emulator | localhost:35000            |
 
 All ports are bound to `127.0.0.1`, so they are only reachable from your own computer.
 
-## Running the Python client
-
-`ELM_HOST` and `ELM_PORT` are already set by Compose, so just run:
-
-```bash
-docker compose --env-file obd_backend/.env.docker exec web python3 elm_client.py
-```
-
-This opens one connection to the emulator and shows a menu:
-
-```text
-Connected to ELM327 emulator at emulator:35000
-
-  1) Engine RPM [010C]
-  2) Vehicle speed [010D]
-  3) Coolant temperature [0105]
-  4) Stored trouble codes (DTCs) [03]
-  q) Quit
-Choose:
-```
-
-Type a number and press Enter to see the raw reply and the decoded value. The connection stays open until you choose `q`. Run the command again as often as you like.
-
-The default emulator scenario normally has no stored DTCs, so option 4 replies `43 00`.
+## Shell access
 
 For an interactive shell inside the web container:
 
@@ -120,13 +93,12 @@ docker compose --env-file obd_backend/.env.docker down -v
 # Check running containers
 docker ps
 
-# Logs for one service (web, emulator, backend, db)
+# Logs for one service (web, backend, db)
 docker compose --env-file obd_backend/.env.docker logs -f web
 
 # Restart stopped containers without rebuilding (start the DB first)
 docker start vg-postgres
 docker start obd_backend_test
-docker start virtual-garage-emulator
 docker start virtual-garage-web
 ```
 
@@ -263,7 +235,7 @@ That request goes to `http://localhost:5173/recalls`, and Vite forwards it to th
 
 ### Capturing from a real car
 
-`obd_backend/capture.py` runs on the computer plugged into the car, outside the two-container demo. It needs the `obd` package installed there (`pip install obd`), reads the adapter on serial port `COM3`, records for 60 seconds, saves the capture to `captures/<timestamp>.json`, and posts it to `http://127.0.0.1:8000/captures`. That address matches the published API port, so with the website container running on the same computer, the capture lands in the API's log.
+`obd_backend/capture.py` runs on the computer plugged into the car, outside Docker. It needs the `obd` package installed there (`pip install obd`), reads the adapter on serial port `COM3`, records for 60 seconds, saves the capture to `captures/<timestamp>.json`, and posts it to `http://127.0.0.1:8000/captures`. That address matches the published API port, so with the website container running on the same computer, the capture lands in the API's log.
 
 ### After changing the code
 
@@ -273,4 +245,4 @@ Edits to `api.py` and `nhtsa_recalls.py` are picked up without a rebuild. The re
 
 If `curl` reports that it could not connect, the website container is not running or Uvicorn failed to start. `docker ps -a` shows stopped containers as well as running ones, and `docker logs virtual-garage-web` shows both the Uvicorn and Vite output, including any Python error that stopped the API.
 
-Stopping and removing `virtual-garage-emulator` and `virtual-garage-web` in the cleanup section above also stops the API. There is nothing else to remove.
+Stopping and removing `virtual-garage-web` in the cleanup section above also stops the API. There is nothing else to remove.
