@@ -39,37 +39,13 @@ services:
       - "127.0.0.1:8001:8000"
     restart: unless-stopped
 
-  emulator:
-    build:
-      context: .
-    image: virtual-garage-elm:dev
-    container_name: virtual-garage-emulator
-    command:
-      - python3
-      - -m
-      - elm
-      - -s
-      - car
-      - -n
-      - "35000"
-      - -i
-      - 0.0.0.0
-    stdin_open: true
-    tty: true
-    ports:
-      - "127.0.0.1:35000:35000"
-
   web:
     build:
       context: .
     image: virtual-garage-elm:dev
     container_name: virtual-garage-web
     command: ["sh", "-c", "sed -i 's/\\r$$//' /app/dev.sh && sh /app/dev.sh"]
-    depends_on:
-      - emulator
     environment:
-      ELM_HOST: emulator
-      ELM_PORT: "35000"
       CHOKIDAR_USEPOLLING: "true"
       WATCHFILES_FORCE_POLLING: "true"
       
