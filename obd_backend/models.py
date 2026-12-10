@@ -5,7 +5,7 @@ History stores each scanned DTC with its scored causes and live readings.
 User and Vehicle are for authentication and ownership. All models inherit from Base, which is created in database.py.
 """
 
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, func
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, func
 from sqlalchemy.dialects.postgresql import JSONB
 from database import Base
 

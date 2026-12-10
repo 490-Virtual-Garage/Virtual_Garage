@@ -22,7 +22,6 @@ import firebase_admin
 from firebase_admin import credentials, auth
 
 from decode_scan import decode_scan, InvalidScan
-from obd_service import scan_vehicle
 
 
 app = FastAPI()

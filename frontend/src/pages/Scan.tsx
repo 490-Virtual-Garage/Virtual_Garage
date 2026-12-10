@@ -1,10 +1,16 @@
+/**
+ * FILE OVERVIEW
+ * Scan page.
+ *
+ * Connects to the adapter over Web Serial, runs a scan, and shows the DTCs,
+ * live readings, and scored causes returned by the backend.
+ */
+
 import { useState } from "react";
 import {
-    submitScan,
     postScan,
     postCapture,
     buildCapture,
-    type OBDScanResult,
     type Dtc,
     type ScanKind,
     type ScanPayload,
@@ -86,30 +92,12 @@ interface SerialResult {
 }
 
 export default function Scan() {
-    // Path A: backend + python-OBD
-    const [scan, setScan] = useState<OBDScanResult | null>(null);
-    // Path B: browser Web Serial + backend decoder
     const [serial, setSerial] = useState<SerialResult | null>(null);
 
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
 
     const { connect, send, disconnect, connected, log } = useSerialAdapter();
-
-    async function handleScan() {
-        setLoading(true);
-        setError("");
-        setScan(null);
-        setSerial(null);
-
-        try {
-            setScan(await submitScan());
-        } catch (e) {
-            setError(e instanceof Error ? e.message : "Scan failed");
-        } finally {
-            setLoading(false);
-        }
-    }
 
     async function handleConnect() {
         setError("");
@@ -129,7 +117,6 @@ export default function Scan() {
 
         setLoading(true);
         setError("");
-        setScan(null);
         setSerial(null);
 
         try {
@@ -188,42 +175,12 @@ export default function Scan() {
                     {connected ? "Disconnect" : "Connect"}
                 </button>
                 <button onClick={handleSerialScan} disabled={loading || !connected}>
-                    {loading ? "Scanning..." : "Scan (browser)"}
-                </button>
-                <button onClick={handleScan} disabled={loading}>
-                    {loading ? "Scanning..." : "Scan (server)"}
+                    {loading ? "Scanning..." : "Scan"}
                 </button>
                 <span>{connected ? "Adapter connected" : "Adapter not connected"}</span>
             </div>
 
             {error && <p role="alert">{error}</p>}
-
-            {scan && (
-                <div>
-                    <h2>Vehicle Information</h2>
-
-                    <p>VIN: {scan.vehicle.vin ?? "Unavailable"}</p>
-                    <p>Protocol: {scan.vehicle.protocol}</p>
-
-                    <h2>Live Readings</h2>
-
-                    <p>
-                        RPM: {scan.readings.rpm.value ?? "Unavailable"}
-                        {scan.readings.rpm.unit ? ` ${scan.readings.rpm.unit}` : ""}
-                    </p>
-
-                    <p>
-                        Speed: {scan.readings.speed.value ?? "Unavailable"}
-                        {scan.readings.speed.unit ? ` ${scan.readings.speed.unit}` : ""}
-                    </p>
-
-                    <h2>Stored DTCs</h2>
-                    <DtcList dtcs={scan.dtcs.stored} emptyText="No stored codes found." />
-
-                    <h2>Pending DTCs</h2>
-                    <DtcList dtcs={scan.dtcs.pending} emptyText="No pending codes found." />
-                </div>
-            )}
 
             {serial && (
                 <div>

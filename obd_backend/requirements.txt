@@ -1,5 +1,4 @@
 ﻿fastapi[standard]
-obd
 sqlalchemy
 psycopg[binary]
 python-dotenv
