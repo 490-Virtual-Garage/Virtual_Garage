@@ -98,10 +98,19 @@ export function buildCapture(
     };
 }
 
+import { getAuth } from "firebase/auth";
+
 export async function postCapture(capture: unknown): Promise<Diagnosis> {
+    const user = getAuth().currentUser;
+    if (!user) throw new Error("You must be logged in to scan.");
+    const token = await user.getIdToken();
+
     const res = await fetch(`${API}/captures`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify(capture),
     });
 

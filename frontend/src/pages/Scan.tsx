@@ -19,6 +19,8 @@ import {
 import { retrieveObdHex } from "../obd/retrieveObdHex";
 import { useSerialAdapter } from "../hooks/useSerialAdapter";
 import { readPids, type PidReading } from "../obd/pids";
+import Header from "../components/Header";
+import Footer from "../components/Footer";
 
 const KINDS: ScanKind[] = ["stored", "pending", "permanent"];
 
@@ -166,77 +168,86 @@ export default function Scan() {
     }
 
     return (
-        <div className="px-1">
-            <div className="flex flex-col items-start gap-2">
+        <div className="flex flex-col min-h-screen">
+            <Header />
+
+            <main className="background flex-1 flex flex-col items-start gap-2 text-white px-2 py-4">
                 <button
+                    className="cursor-pointer"
                     onClick={connected ? () => disconnect() : handleConnect}
                     disabled={loading}
                 >
                     {connected ? "Disconnect" : "Connect"}
                 </button>
-                <button onClick={handleSerialScan} disabled={loading || !connected}>
+                <button
+                    className="cursor-pointer"
+                    onClick={handleSerialScan}
+                    disabled={loading || !connected}
+                >
                     {loading ? "Scanning..." : "Scan"}
                 </button>
                 <span>{connected ? "Adapter connected" : "Adapter not connected"}</span>
-            </div>
 
-            {error && <p role="alert">{error}</p>}
+                {error && <p role="alert">{error}</p>}
 
-            {serial && (
-                <div>
-                    <h2>Protocol</h2>
-                    <p>{serial.protocol}</p>
+                {serial && (
+                    <div>
+                        <h2>Protocol</h2>
+                        <p>{serial.protocol}</p>
 
-                    <h2>Live Readings</h2>
-                    {serial.readings.length === 0 ? (
-                        <p>No supported PIDs answered.</p>
-                    ) : (
-                        serial.readings.map((r) => (
-                            <p key={r.pid}>
-                                {r.pid}: {r.value ?? "Unavailable"}
-                                {r.value !== null ? ` ${r.unit}` : ""}
-                            </p>
-                        ))
-                    )}
+                        <h2>Live Readings</h2>
+                        {serial.readings.length === 0 ? (
+                            <p>No supported PIDs answered.</p>
+                        ) : (
+                            serial.readings.map((r) => (
+                                <p key={r.pid}>
+                                    {r.pid}: {r.value ?? "Unavailable"}
+                                    {r.value !== null ? ` ${r.unit}` : ""}
+                                </p>
+                            ))
+                        )}
 
-                    <h2>Stored DTCs</h2>
-                    <DtcList dtcs={serial.byKind.stored} emptyText="No stored codes found." />
+                        <h2>Stored DTCs</h2>
+                        <DtcList dtcs={serial.byKind.stored} emptyText="No stored codes found." />
 
-                    <h2>Pending DTCs</h2>
-                    <DtcList dtcs={serial.byKind.pending} emptyText="No pending codes found." />
+                        <h2>Pending DTCs</h2>
+                        <DtcList dtcs={serial.byKind.pending} emptyText="No pending codes found." />
 
-                    <h2>Permanent DTCs</h2>
-                    <DtcList dtcs={serial.byKind.permanent} emptyText="No permanent codes found." />
+                        <h2>Permanent DTCs</h2>
+                        <DtcList dtcs={serial.byKind.permanent} emptyText="No permanent codes found." />
 
-                    <h2>Diagnosis</h2>
-                    {serial.diagnosisError && <p role="alert">{serial.diagnosisError}</p>}
-                    {serial.diagnosis && (
-                        <DiagnosisView
-                            diagnosis={serial.diagnosis}
-                            dtcs={Object.values(serial.byKind).flatMap((l) => l ?? [])}
-                        />
-                    )}
+                        <h2>Diagnosis</h2>
+                        {serial.diagnosisError && <p role="alert">{serial.diagnosisError}</p>}
+                        {serial.diagnosis && (
+                            <DiagnosisView
+                                diagnosis={serial.diagnosis}
+                                dtcs={Object.values(serial.byKind).flatMap((l) => l ?? [])}
+                            />
+                        )}
 
-                    <h2>Raw DTC hex</h2>
-                    {Object.entries(serial.hex).map(([kind, text]) => (
-                        <div key={kind}>
-                            <strong>{kind}</strong>
-                            <pre>{text || "(empty: NO DATA)"}</pre>
-                        </div>
-                    ))}
+                        <h2>Raw DTC hex</h2>
+                        {Object.entries(serial.hex).map(([kind, text]) => (
+                            <div key={kind}>
+                                <strong>{kind}</strong>
+                                <pre>{text || "(empty: NO DATA)"}</pre>
+                            </div>
+                        ))}
 
-                    {Object.keys(serial.failures).length > 0 && (
-                        <p>Some reads failed: {JSON.stringify(serial.failures)}</p>
-                    )}
-                </div>
-            )}
+                        {Object.keys(serial.failures).length > 0 && (
+                            <p>Some reads failed: {JSON.stringify(serial.failures)}</p>
+                        )}
+                    </div>
+                )}
 
-            {log.length > 0 && (
-                <details>
-                    <summary>Adapter log ({log.length})</summary>
-                    <pre>{log.join("\n")}</pre>
-                </details>
-            )}
+                {log.length > 0 && (
+                    <details>
+                        <summary>Adapter log ({log.length})</summary>
+                        <pre>{log.join("\n")}</pre>
+                    </details>
+                )}
+            </main>
+
+            <Footer />
         </div>
     );
 }

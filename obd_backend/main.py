@@ -11,13 +11,13 @@ from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict
-from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from database import SessionLocal, Base, engine
-from models import User
+from models import User, History
 from rule_engine.graph import diagnose, load_graph
 
+import uuid
 import firebase_admin
 from firebase_admin import credentials, auth
 
@@ -29,8 +29,6 @@ app = FastAPI()
 
 Base.metadata.create_all(bind=engine)
 graph = load_graph()
-latest_capture = None
-latest_diagnosis = None
 
 app.add_middleware(
     CORSMiddleware,
@@ -104,10 +102,13 @@ def receive_scan(payload: ScanPayload):
     except InvalidScan as e:
         raise HTTPException(status_code=422, detail=str(e))
 
-@app.post("/captures")
-def receive_capture(body: Capture):
-    global latest_capture, latest_diagnosis
 
+@app.post("/captures")
+def receive_capture(
+    body: Capture,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     capture = body.model_dump()
     session = capture["session"]
 
@@ -116,25 +117,41 @@ def receive_capture(body: Capture):
         flush=True,
     )
 
-    latest_capture = capture
-    latest_diagnosis = diagnose(graph, capture)
+    diagnosis = diagnose(graph, capture)
 
-    return latest_diagnosis
+    scan_id = str(uuid.uuid4())
+    dtcs = capture.get("dtcs") or {}
+    saved_any = False
 
-@app.get("/captures/latest")
-def get_latest_capture():
-    if latest_capture is None:
-        raise HTTPException(status_code=404, detail="No capture data available")
+    for kind in ("stored", "pending"):
+        for entry in dtcs.get(kind) or []:
+            saved_any = True
+            code = entry["code"]
+            node = graph["nodes"].get(code)
+            db.add(History(
+                scan_id=scan_id,
+                userid=user["uid"],
+                dtc=code,
+                description=node["description"] if node else entry.get("description"),
+                status=kind,
+                causes=[c for c in diagnosis["causes"] if c["dtc"] == code],
+                pids=capture["readings"],
+            ))
 
-    return latest_capture
+    if not saved_any:
+        db.add(History(
+            scan_id=scan_id,
+            userid=user["uid"],
+            dtc=None,
+            description="No issues",
+            status="clean",
+            causes=[],
+            pids=capture["readings"] or None,
+        ))
 
+    db.commit()
+    return diagnosis
 
-@app.get("/diagnosis/latest")
-def get_latest_diagnosis():
-    if latest_diagnosis is None:
-        raise HTTPException(status_code=404, detail="No diagnosis data available")
-
-    return latest_diagnosis
 
 # ---------- Users ----------
 

@@ -23,8 +23,9 @@ class History(Base):
     __tablename__ = "history"
 
     historyid = Column(Integer, primary_key=True, index=True)
+    scan_id = Column(String, nullable=False, index=True)  # same value for every row from one scan
     userid = Column(String, ForeignKey("users.userid", ondelete="CASCADE"), nullable=False, index=True)
-    dtc = Column(String, nullable=False, index=True)
+    dtc = Column(String, nullable=True, index=True)
     description = Column(String, nullable=True)
     status = Column(String, nullable=False)        # "stored" | "pending" | "permanent"
     causes = Column(JSONB, nullable=False)         # scored causes from diagnose(), filtered to this DTC
