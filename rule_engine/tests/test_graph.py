@@ -1,106 +1,98 @@
-from rule_engine.graph import diagnose, load_graph
+import json
+from pathlib import Path
+
 import pytest
 
+import rule_engine.graph
+from rule_engine.graph import load_graph
 
-@pytest.fixture(scope="module") #test file reads graph once from neo4j, to avoid time bloat in testing
+"""Checks that Neo4j holds exactly what dtc_pid.json says.
+
+dtc_pid.json = what SHOULD be there 
+graph        = what IS there, read from Neo4j (asserts test this)
+
+No DTC, cause or rule names are typed in here, so new codes are covered automatically.
+For when we bulk seed Neo4j
+"""
+
+
+#dtc_pid.json sits next to graph.py
+JSON_PATH = Path(rule_engine.graph.__file__).parent / "dtc_pid.json"
+
+
+@pytest.fixture(scope="module") #reads neo4j once for the whole file, to avoid time bloat in testing
 def graph():
     return load_graph()
 
-def test_load_graph_notEmpty(graph):
-    assert graph is not None
-    assert len(graph) > 0
 
-def test_Causes(graph):
-    #causes_of is a dict that answers: what are the possible causes of this DTC?
-    #to check if causes of p0171 are correct according to the dict below
-    #{'P0171': ['vacuum_leak', 'maf_sensor', 'fuel_delivery']}
-    assert "vacuum_leak" in graph["causes_of"]["P0171"]
-    assert "maf_sensor" in graph["causes_of"]["P0171"]
-    assert "fuel_delivery" in graph["causes_of"]["P0171"]
-    
-
-def test_prior_of(graph):
-    #prior_of is a dict that answers: how likely is this cause, before looking at any sensor data?
-    #to check if prior_of of p0171 is correct according to the dict below
-    #prior_of': {('fuel_delivery', 'P0171'): 0.25, ('maf_sensor', 'P0171'): 0.35, ('vacuum_leak', 'P0171'): 0.4}
-
-    assert graph["prior_of"][("fuel_delivery", "P0171")] == 0.25
-    assert graph["prior_of"][("maf_sensor", "P0171")] == 0.35
-    assert graph["prior_of"][("vacuum_leak", "P0171")] == 0.4
-
-def test_rules_for(graph):
-    #rules_for is a dict that answers: what are the rules that support or refute this cause?
-    
-
-    #check that every cause has rules
-    assert "fuel_delivery" in graph["rules_for"]
-    assert "maf_sensor" in graph["rules_for"]
-    assert "vacuum_leak" in graph["rules_for"]
+@pytest.fixture(scope="module")
+def dtc_pid():
+    with open(JSON_PATH, encoding="utf-8") as f:
+        return json.load(f)
 
 
-    #check every rule exists in the rules_for dict and that the cause, effect, and weight are correct
+def clause_set(rule):
+    clauses = []
+    for clause in rule["if"]:
+        clauses.append((clause["pid"], clause.get("during") or "", clause["check"], clause["value"]))
+    return sorted(clauses)
+
+
+def test_json_not_empty(dtc_pid):
+    #a loop over an empty section would pass without checking anything
+    for section in ("conditions", "nodes", "edges", "rules"):
+        assert len(dtc_pid[section]) > 0, f"{section} is empty in dtc_pid.json"
+
+
+def test_nodes(graph, dtc_pid):
+    #every DTC and cause exists in neo4j with the same type, name, description, repair tier
+    for node_id, expected in dtc_pid["nodes"].items():
+        assert node_id in graph["nodes"], f"{node_id} missing from neo4j"
+        for field, value in expected.items():
+            assert graph["nodes"][node_id].get(field) == value, f"{node_id}: {field} is different"
+
+
+def test_causes_and_priors(graph, dtc_pid):
+    #every cause -> DTC edge exists in neo4j with the same prior
+    expected_causes = {}
+    for edge in dtc_pid["edges"]:
+        cause, dtc = edge["from"], edge["to"]
+        expected_causes.setdefault(dtc, set()).add(cause)
+
+        assert cause in graph["causes_of"].get(dtc, []), f"{cause} -> {dtc} missing from neo4j"
+        assert graph["prior_of"][(cause, dtc)] == edge["prior"], f"{cause} -> {dtc}: prior is different"
+
+    #the other direction: no leftover causes on our codes from an old seed
+    for dtc, causes in expected_causes.items():
+        extra = set(graph["causes_of"][dtc]) - causes
+        assert not extra, f"{dtc} has causes in neo4j that are not in the json: {extra}"
+
+
+def test_conditions(graph, dtc_pid):
+    #every condition (idle, high_rpm, ...) exists with the same pid, check, value
+    for name, expected in dtc_pid["conditions"].items():
+        assert name in graph["conditions"], f"{name} missing from neo4j"
+        for field, value in expected.items():
+            assert graph["conditions"][name].get(field) == value, f"{name}: {field} is different"
+
+
+def test_rules(graph, dtc_pid):
+    #rules_for is grouped by cause, so flatten it to {rule id: rule}
     rules = {}
-    for item in graph["rules_for"].values(): #item = one cause's list of rules
-        for rule in item: #rule is the dict with the rule's details
-            rules[rule["id"]] = rule 
-            #print("\n", rule["id"])
+    for cause, cause_rules in graph["rules_for"].items():
+        for rule in cause_rules:
+            assert rule["then"]["cause"] == cause, f"{rule['id']} is filed under the wrong cause: {cause}"
+            rules[rule["id"]] = rule
 
-    assert "lean_under_load" in rules
-    assert "lean_at_idle_only" in rules
-    assert "lean_everywhere" in rules
-    assert "lean_everywhere_not_vacuum" in rules
-    assert rules["lean_under_load"]["then"]["cause"] == 'fuel_delivery'
-    assert rules["lean_under_load"]["then"]["effect"] == 'supports'
-    assert rules["lean_under_load"]["then"]["weight"] == 2
-    
+    for expected in dtc_pid["rules"]:
+        rule_id = expected["id"]
+        assert rule_id in rules, f"{rule_id} missing from neo4j"
+        rule = rules[rule_id]
+        assert rule["explain"] == expected["explain"], f"{rule_id}: explain is different"
+        for field, value in expected["then"].items():
+            assert rule["then"].get(field) == value, f"{rule_id}: then.{field} is different"
+        assert clause_set(rule) == clause_set(expected), f"{rule_id}: if clauses are different"
 
-    assert rules["lean_at_idle_only"]["then"]["cause"] == 'vacuum_leak'
-    assert rules["lean_at_idle_only"]["then"]["effect"] == 'supports'
-    assert rules["lean_at_idle_only"]["then"]["weight"] == 2
-    
-    assert rules["lean_everywhere"]["then"]["cause"] == 'maf_sensor'
-    assert rules["lean_everywhere"]["then"]["effect"] == 'supports'
-    assert rules["lean_everywhere"]["then"]["weight"] == 2
-    
-    assert rules["lean_everywhere_not_vacuum"]["then"]["cause"] == 'vacuum_leak'
-    assert rules["lean_everywhere_not_vacuum"]["then"]["effect"] == 'refutes'
-    assert rules["lean_everywhere_not_vacuum"]["then"]["weight"] == 1
-    
-def test_conditions(graph):
-    #conditions is a dict that answers: what are the conditions of the engine?
-    #check that every condition exists in the conditions dict and that the type, sensor, and threshold are correct
-  
-    
-    assert "high_load" in graph["conditions"]
-    assert graph["conditions"]["high_load"]["check"] == "above"
-    assert graph["conditions"]["high_load"]["pid"] == "ENGINE_LOAD"
-    assert graph["conditions"]["high_load"]["value"] == 60
-
-    assert "high_rpm" in graph["conditions"]
-    assert graph["conditions"]["high_rpm"]["check"] == "above"
-    assert graph["conditions"]["high_rpm"]["pid"] == "RPM"
-    assert graph["conditions"]["high_rpm"]["value"] == 2000
-
-    assert "idle" in graph["conditions"]
-    assert graph["conditions"]["idle"]["check"] == "below"
-    assert graph["conditions"]["idle"]["pid"] == "RPM"
-    assert graph["conditions"]["idle"]["value"] == 1000
-
-def test_nodes(graph):
-    #nodes is a dict that holds the nodes and their details
-
-    assert "P0171" in graph["nodes"]
-    assert graph["nodes"]["P0171"]["description"] == "System too lean, bank 1"
-    assert graph["nodes"]["P0171"]["type"] == "dtc"
-
-    assert "fuel_delivery" in graph["nodes"]
-    assert graph["nodes"]["fuel_delivery"]["repair_tier"] == "moderate"
-    assert graph["nodes"]["fuel_delivery"]["type"] == "cause"
-
-    assert "maf_sensor" in graph["nodes"]
-    assert graph["nodes"]["maf_sensor"]["repair_tier"] == "minor"
-    assert graph["nodes"]["maf_sensor"]["type"] == "cause"
-
-    assert "vacuum_leak" in graph["nodes"]
-    assert graph["nodes"]["vacuum_leak"]["repair_tier"] == "minor"
-    assert graph["nodes"]["vacuum_leak"]["type"] == "cause"
+    #no leftover rules from an old seed
+    extra = set(rules) - {r["id"] for r in dtc_pid["rules"]}
+    assert not extra, f"rules in neo4j that are not in the json: {extra}"
